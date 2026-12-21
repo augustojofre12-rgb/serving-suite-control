@@ -102,6 +102,7 @@ function renderSidebar(usuario, paginaActiva) {
       ${(esCoord||esDir) ? `<div class="nav-sec">Recursos</div>
       <a class="nav-item ${paginaActiva==='flota'?'active':''}" href="flota.html">🚜&nbsp; Flota de Equipos</a>
       <a class="nav-item ${paginaActiva==='rrhh'?'active':''}" href="rrhh.html">👷&nbsp; Recursos Humanos</a>
+      ${esCoord ? `<a class="nav-item ${paginaActiva==='liquidacion'?'active':''}" href="liquidacion.html">💵&nbsp; Liquidación de Sueldos</a>` : ''}
 ` : ''}
       ${esCoord ? `<div class="nav-sec">Administración</div>
       <a class="nav-item ${paginaActiva==='usuarios'?'active':''}" href="usuarios.html">👥&nbsp; Usuarios</a>` : ''}

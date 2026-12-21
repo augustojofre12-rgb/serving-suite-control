@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Serving Suite Control — Liquidación de Sueldos</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .liq-box { background:#fff; border-radius:12px; padding:16px 18px; margin-bottom:16px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
+  .liq-box h3 { margin:0 0 12px; font-size:15px; }
+  .liq-fila { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  .liq-fila label { display:block; font-size:11px; font-weight:600; color:var(--gray); margin-bottom:4px; text-transform:uppercase; }
+  .liq-box input, .liq-box select { border:1.5px solid #dde3dd; border-radius:8px; padding:7px 9px; font-size:13px; font-family:inherit; background:#fff; }
+  .liq-scroll { overflow-x:auto; }
+  .liq-tbl { width:100%; border-collapse:collapse; font-size:13px; }
+  .liq-tbl th { text-align:left; font-size:11px; text-transform:uppercase; color:var(--gray); padding:6px 8px; border-bottom:1.5px solid #e4e8e4; white-space:nowrap; }
+  .liq-tbl td { padding:4px 8px; border-bottom:1px solid #f1f3f1; white-space:nowrap; }
+  .liq-tbl .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .liq-tbl tr.finde { background:#f6f8f6; }
+  .liq-tbl tfoot td { font-weight:700; border-top:2px solid #dde8e0; background:#f0f5f2; }
+  .liq-total { font-size:22px; font-weight:800; color:var(--primary); }
+  .seg { display:inline-flex; border:1.5px solid #dde3dd; border-radius:8px; overflow:hidden; }
+  .seg button { border:none; background:#fff; padding:7px 10px; font-size:12px; font-family:inherit; cursor:pointer; }
+  .seg button.on { background:var(--primary); color:#fff; font-weight:700; }
+  .liq-tbl tr.dudoso { background:#fff3cd; }
+  .marcas { display:block; font-size:11px; color:#a66a00; }
+  .qr-flex { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
+  body.cel .sidebar, body.cel .solo-pc { display:none; }
+  body.cel .main { margin:0; padding:14px; width:100%; }
+  body.cel .liq-fila > div { flex:1 1 45%; }
+  body.cel .liq-fila input, body.cel .liq-fila select { width:100% !important; min-width:0 !important; font-size:16px; }
+  body.cel #box-detalle thead { display:none; }
+  body.cel #box-detalle table, body.cel #box-detalle tbody, body.cel #box-detalle tfoot, body.cel #box-detalle tfoot tr { display:block; }
+  body.cel #tbody-dias tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; padding:10px 6px; border-bottom:2px solid #e4e8e4; }
+  body.cel #tbody-dias td { display:block; border:none; padding:0; text-align:left; }
+  body.cel #tbody-dias td[data-l]::before { content:attr(data-l) ' '; font-size:11px; color:var(--gray); }
+  body.cel #tbody-dias td.ancho { grid-column:1 / -1; }
+  body.cel #tfoot-dias { display:none !important; }
+  body.cel #tbody-dias input[type=time] { display:block; font-size:16px; width:100%; min-width:0; box-sizing:border-box; }
+  body.cel .seg { display:flex; }
+  body.cel .seg button { flex:1; padding:10px; }
+  #box-detalle table.liq-tbl th, #box-detalle table.liq-tbl td { border:1px solid #d5ddd5; }
+  #detalle-final { display:none; }
+  body.cel #detalle-final { display:block; }
+  body.cel #box-detalle #tbody-dias td { border:none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main">
+    <div class="ph">
+      <div class="ph-left">
+        <h1>Liquidación de Sueldos</h1>
+        <p>Liquidación por quincena a partir de las tarjetas de fichado</p>
+      </div>
+    </div>
+
+    <div class="liq-box solo-pc">
+      <div class="qr-flex">
+        <div id="qr"></div>
+        <div>
+          <h3>Cargar tarjetas desde el celular</h3>
+          <div style="font-size:13px;color:var(--gray);max-width:420px">Escaneá el código, elegí la persona y sacale una foto a la tarjeta. Cuando guardes en el celular, tocá Actualizar acá.</div>
+          <button class="btn btn-outline" style="margin-top:10px" onclick="cambiarSeleccion()">🔄 Actualizar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="liq-box">
+      <div class="liq-fila">
+        <div><label>Mes</label><input type="month" id="f-mes" onchange="cambiarSeleccion()"></div>
+        <div><label>Quincena</label>
+          <select id="f-quincena" onchange="cambiarSeleccion()">
+            <option value="1">1ª (1 al 15)</option>
+            <option value="2">2ª (16 a fin de mes)</option>
+          </select>
+        </div>
+        <div><label>Persona</label><select id="f-persona" onchange="cambiarSeleccion()" style="min-width:240px"></select></div>
+        <div><label>Categoría</label><select id="f-categoria" onchange="cambiarCategoria()" style="min-width:170px"></select></div>
+        <div><label>Valor hora básica (jornal) $</label><input type="number" id="f-valor" min="0" step="0.01" style="width:140px" oninput="marcarCambio();recalcular()"></div>
+      </div>
+    </div>
+
+    <div class="liq-box" id="box-detalle" style="display:none">
+      <div style="margin-bottom:14px">
+        <label class="btn btn-accent" style="cursor:pointer">📷 Foto de la tarjeta
+          <input type="file" id="f-foto" accept="image/*" capture="environment" style="display:none" onchange="leerFoto(this)">
+        </label>
+        <div id="estado-foto" style="font-size:13px;margin-top:8px"></div>
+      </div>
+      <div class="liq-scroll">
+        <table class="liq-tbl">
+          <thead><tr>
+            <th>Día</th><th>Feriado</th><th>Entrada</th><th>Salida</th><th>Comida (hs)</th>
+            <th class="num">Básicas</th><th class="num">Al 50%</th>
+            <th class="num">Al 100%</th><th class="num">Noct. 20%</th><th class="num">$ del día</th>
+          </tr></thead>
+          <tbody id="tbody-dias"></tbody>
+          <tfoot id="tfoot-dias"></tfoot>
+        </table>
+      </div>
+      <div id="detalle-final" class="liq-scroll" style="margin-top:14px"></div>
+      <div class="liq-fila" style="margin-top:14px">
+        <div><label>Ajuste $ (+ premio / − adelanto)</label><input type="number" id="f-ajuste" step="0.01" style="width:170px" oninput="marcarCambio();recalcular()"></div>
+        <div style="flex:1;min-width:220px"><label>Observaciones</label><input type="text" id="f-obs" style="width:100%" oninput="marcarCambio()"></div>
+        <div style="text-align:right"><label>Total a pagar</label><div class="liq-total" id="total-pagar">$0</div></div>
+      </div>
+      <div class="liq-fila" style="margin-top:14px">
+        <button class="btn btn-success" id="btn-guardar" onclick="guardar()">✓ Guardar liquidación</button>
+        <button class="btn btn-outline" onclick="imprimirPersona()">🖨️ Imprimir esta persona</button>
+      </div>
+    </div>
+
+    <div class="liq-box solo-pc">
+      <h3>Resumen de la quincena (liquidaciones guardadas)</h3>
+      <div class="liq-scroll" id="resumen-wrap"></div>
+      <div class="liq-fila" style="margin-top:12px">
+        <button class="btn btn-outline" onclick="imprimirTodo()">🖨️ Imprimir todo / guardar PDF</button>
+        <button class="btn btn-outline" onclick="exportarExcel()">📊 Exportar a Excel</button>
+      </div>
+    </div>
+
+    <div class="liq-box solo-pc">
+      <h3>Categorías y valor hora</h3>
+      <div id="valores-wrap"></div>
+      <div class="liq-fila" style="margin-top:12px">
+        <div><label>Nueva categoría</label><input type="text" id="n-cat" placeholder="Ej: Oficial especializado"></div>
+        <div><label>Valor hora $</label><input type="number" id="n-valor" min="0" step="0.01" style="width:140px"></div>
+        <button class="btn btn-outline" onclick="agregarCategoria()">+ Agregar</button>
+        <button class="btn btn-success" onclick="guardarValores()">✓ Guardar valores</button>
+      </div>
+    </div>
+
+    <div class="liq-box solo-pc">
+      <h3>Categoría de cada persona</h3>
+      <div class="liq-scroll" id="personas-wrap"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+let usuario = null
+let personal = []
+let valores = {}
+let asignadas = {}
+let guardadas = []
+let dias = []
+let sinGuardar = false
+let actual = null
+let pedido = 0
+
+// ── Cálculo ─────────────────────────────────────────────
+function aMinutos(t) {
+  const [h, m] = t.split(':').map(Number)
+  return h * 60 + m
+}
+
+function tipoDia(fecha, feriado) {
+  const d = new Date(fecha + 'T12:00').getDay()
+  if (feriado || d === 0) return 'domingo'
+  return d === 6 ? 'sabado' : 'habil'
+}
+
+function calcularDia(dia) {
+  const r = { trab: 0, normales: 0, al50: 0, al100: 0, noct: 0, equiv: 0 }
+  if (!dia.entrada || !dia.salida) return r
+  const ini = aMinutos(dia.entrada)
+  let fin = aMinutos(dia.salida)
+  if (fin <= ini) fin += 1440
+  const comida = Math.min(Number(dia.comida) || 0, fin - ini)
+  // La pausa se ubica en la mitad del turno
+  const iniComida = ini + Math.floor((fin - ini - comida) / 2)
+  const tipo = tipoDia(dia.fecha, dia.feriado)
+  let n = 0
+  for (let min = ini; min < fin; min++) {
+    if (min >= iniComida && min < iniComida + comida) continue
+    if (tipo === 'domingo') r.al100++
+    else if (tipo === 'sabado') {
+      if (n < 240) r.normales++
+      else if (n < 300) r.al50++
+      else r.al100++
+    } else if (n < 480) r.normales++
+    else r.al50++
+    if (min >= 21 * 60) r.noct++
+    n++
+  }
+  r.trab = n
+  for (const k of ['trab', 'normales', 'al50', 'al100', 'noct']) r[k] /= 60
+  r.equiv = r.normales + r.al50 * 1.5 + r.al100 * 2 + r.noct * 0.2
+  return r
+}
+
+function totalizar(lista, valor, ajuste) {
+  const t = { trab: 0, normales: 0, al50: 0, al100: 0, noct: 0, equiv: 0 }
+  lista.forEach(d => {
+    const r = calcularDia(d)
+    for (const k in t) t[k] += r[k]
+  })
+  t.renglones = [['Básicas', t.normales, 1], ['Al 50%', t.al50, 0.5 + 1], ['Al 100%', t.al100, 2], ['Adicional nocturno 20%', t.noct, 0.2]]
+    .filter(([, horas], i) => i < 3 || horas)
+    .map(([nombre, horas, factor]) => ({ nombre, horas, precio: valor * factor, importe: Math.round(horas * valor * factor * 100) / 100 }))
+  t.bruto = Math.round(t.renglones.reduce((s, r) => s + r.importe, 0) * 100) / 100
+  t.total = Math.round((t.bruto + ajuste) * 100) / 100
+  return t
+}
+
+// ── Utilidades ──────────────────────────────────────────
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
+const hs = n => n ? n.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : '—'
+const nombreDia = f => new Date(f + 'T12:00').toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' })
+const fechaCorta = f => f.split('-').reverse().join('/')
+
+function periodo() {
+  const mes = document.getElementById('f-mes').value
+  const [a, m] = mes.split('-').map(Number)
+  const primera = document.getElementById('f-quincena').value === '1'
+  const d1 = primera ? 1 : 16
+  const d2 = primera ? 15 : new Date(a, m, 0).getDate()
+  const fechas = []
+  for (let d = d1; d <= d2; d++) fechas.push(`${mes}-${String(d).padStart(2, '0')}`)
+  return { desde: fechas[0], hasta: fechas[fechas.length - 1], fechas }
+}
+
+function marcarCambio() { sinGuardar = true }
+window.addEventListener('beforeunload', e => { if (sinGuardar) e.preventDefault() })
+
+// ── Carga ───────────────────────────────────────────────
+async function init() {
+  usuario = await requireAuth()
+  if (!usuario) return
+  if (usuario.rol !== 'coordinador') { window.location.href = 'dashboard.html'; return }
+  renderSidebar(usuario, 'liquidacion')
+
+  const hoy = new Date()
+  document.getElementById('f-mes').value = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`
+  document.getElementById('f-quincena').value = hoy.getDate() <= 15 ? '1' : '2'
+
+  const params = new URLSearchParams(location.search)
+  if (params.get('cel') || innerWidth < 800) document.body.classList.add('cel')
+  if (params.get('mes')) document.getElementById('f-mes').value = params.get('mes')
+  if (params.get('q')) document.getElementById('f-quincena').value = params.get('q')
+
+  const [rh, vh, ph] = await Promise.all([
+    db.from('recursos_humanos').select('*').eq('activo', true).order('orden').order('nombre_completo'),
+    db.from('liq_valores').select('*'),
+    db.from('liq_personas').select('*')
+  ])
+  if (rh.error) toast('Error al cargar el personal', 'error')
+  if (vh.error || ph.error) toast('Faltan las tablas de liquidación en la base de datos', 'error')
+  personal = rh.data || []
+  ;(vh.data || []).forEach(v => valores[v.categoria] = Number(v.valor_hora))
+  ;(ph.data || []).forEach(a => asignadas[a.persona_id] = a.categoria)
+
+  document.getElementById('f-persona').innerHTML = '<option value="">— Seleccioná —</option>' +
+    personal.map(p => `<option value="${p.id}">${esc(p.nombre_completo)}</option>`).join('')
+  renderCategorias()
+  if (params.get('persona')) document.getElementById('f-persona').value = params.get('persona')
+  await cambiarSeleccion()
+}
+
+async function cambiarSeleccion() {
+  const sel = {
+    mes: document.getElementById('f-mes').value,
+    quincena: document.getElementById('f-quincena').value,
+    persona: document.getElementById('f-persona').value
+  }
+  if (sinGuardar && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) {
+    document.getElementById('f-mes').value = actual.mes
+    document.getElementById('f-quincena').value = actual.quincena
+    document.getElementById('f-persona').value = actual.persona
+    return
+  }
+  if (!sel.mes) return
+  actual = sel
+  sinGuardar = false
+  renderQR()
+  document.getElementById('estado-foto').textContent = ''
+  document.getElementById('f-categoria').value = ''
+  document.getElementById('f-valor').value = ''
+  const turno = ++pedido
+  document.getElementById('box-detalle').style.display = 'none'
+
+  const p = periodo()
+  const { data, error } = await db.from('liq_quincenas').select('*').eq('desde', p.desde)
+  if (turno !== pedido) return
+  if (error) { toast('Error al cargar las liquidaciones', 'error'); return }
+  guardadas = data || []
+  renderResumen()
+  if (!sel.persona) return
+
+  const persona = personal.find(x => x.id === sel.persona)
+  const previa = guardadas.find(g => g.persona_id === sel.persona)
+  dias = p.fechas.map(f => previa?.dias.find(d => d.fecha === f) ||
+    { fecha: f, feriado: false, entrada: '', salida: '', comida: 0 })
+  const categoria = previa?.categoria || categoriaDe(persona)
+  document.getElementById('f-categoria').value = categoria
+  document.getElementById('f-valor').value = previa ? previa.valor_hora : (valores[categoria] ?? '')
+  document.getElementById('f-ajuste').value = previa && Number(previa.ajuste) ? previa.ajuste : ''
+  document.getElementById('f-obs').value = previa?.observaciones || ''
+  renderDias()
+  document.getElementById('box-detalle').style.display = 'block'
+}
+
+function renderDias() {
+  document.getElementById('tbody-dias').innerHTML = dias.map((d, i) => `
+    <tr class="${d.dudoso ? 'dudoso' : new Date(d.fecha + 'T12:00').getDay() % 6 === 0 ? 'finde' : ''}">
+      <td><strong>${nombreDia(d.fecha)}</strong>${d.dudoso ? `<span class="marcas">Revisar: ${esc((d.marcas || []).join(' · '))}</span>` : ''}</td>
+      <td data-l="Feriado"><input type="checkbox" ${d.feriado ? 'checked' : ''} onchange="editar(${i},'feriado',this.checked)"></td>
+      <td data-l="Entrada"><input type="time" value="${esc(d.entrada)}" oninput="editar(${i},'entrada',this.value)"></td>
+      <td data-l="Salida"><input type="time" value="${esc(d.salida)}" oninput="editar(${i},'salida',this.value)"></td>
+      <td class="ancho" data-l="Comida (hs)"><span class="seg">
+        ${[[0,'0'],[30,'0,5'],[60,'1']].map(([v,t]) => `<button type="button" class="${d.comida === v ? 'on' : ''}" onclick="elegirComida(${i},${v},this)">${t}</button>`).join('')}
+      </span></td>
+      <td class="num" data-k="normales" data-l="Básicas"></td><td class="num" data-k="al50" data-l="Al 50%"></td>
+      <td class="num" data-k="al100" data-l="Al 100%"></td><td class="num" data-k="noct" data-l="Noct."></td>
+      <td class="num ancho" data-k="importe" data-l="$ del día"></td>
+    </tr>`).join('')
+  recalcular()
+}
+
+function elegirComida(i, minutos, boton) {
+  boton.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === boton))
+  editar(i, 'comida', minutos)
+}
+
+// ── Foto de la tarjeta ──────────────────────────────────
+async function achicar(archivo) {
+  const img = await createImageBitmap(archivo)
+  const escala = Math.min(1, 2000 / Math.max(img.width, img.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.width * escala)
+  c.height = Math.round(img.height * escala)
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1]
+}
+
+async function leerFoto(input) {
+  const archivo = input.files[0]
+  input.value = ''
+  if (!archivo) return
+  const estado = document.getElementById('estado-foto')
+  const turno = pedido
+  estado.textContent = 'Leyendo la tarjeta...'
+  try {
+    const p = periodo()
+    const { data: { session } } = await db.auth.getSession()
+    const r = await fetch('/api/leer-tarjeta', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ imagen: await achicar(archivo), desde: p.desde, hasta: p.hasta })
+    })
+    const res = await r.json()
+    if (!r.ok) throw new Error(res.error)
+    if (turno !== pedido) return
+    aplicarLectura(res)
+  } catch (e) {
+    if (turno === pedido) estado.textContent = '✗ ' + (e.message || 'No se pudo leer la foto')
+  }
+}
+
+function aplicarLectura(res) {
+  const hora = /^([01]\d|2[0-3]):[0-5]\d$/
+  const estado = document.getElementById('estado-foto')
+  const leidos = res.dias.map(l => {
+    const d = dias.find(x => Number(x.fecha.slice(8)) === l.dia)
+    return d && { d, l, marcas: l.marcas.filter(m => hora.test(m)) }
+  }).filter(x => x && x.marcas.length)
+  if (!leidos.length) { estado.textContent = '✗ No encontré horarios de esta quincena en la foto'; return }
+  if (leidos.some(x => x.d.entrada) && !confirm('Algunos días ya tienen horarios. ¿Reemplazarlos con los de la foto?')) { estado.textContent = ''; return }
+  leidos.forEach(({ d, l, marcas }) => {
+    d.entrada = marcas[0]
+    d.salida = marcas.length > 1 ? marcas[marcas.length - 1] : ''
+    d.marcas = l.marcas
+    d.dudoso = l.dudoso || marcas.length !== 2 || l.marcas.length !== marcas.length
+  })
+  marcarCambio()
+  renderDias()
+  const dudosos = leidos.filter(x => x.d.dudoso).length
+  estado.textContent = `✓ ${leidos.length} días leídos${res.nombre ? ` · Tarjeta a nombre de: ${res.nombre}` : ''}${dudosos ? ` · Revisá los ${dudosos} marcados en amarillo` : ''}. Elegí la comida de cada día y guardá.`
+}
+
+function cambiarCategoria() {
+  const categoria = document.getElementById('f-categoria').value
+  document.getElementById('f-valor').value = valores[categoria] ?? ''
+  marcarCambio()
+  recalcular()
+  if (actual.persona && categoria) asignarCategoria(actual.persona, categoria)
+}
+
+function renderQR() {
+  const caja = document.getElementById('qr')
+  if (typeof QRCode === 'undefined') return
+  const q = new URLSearchParams({ cel: 1, mes: actual.mes, q: actual.quincena, persona: actual.persona })
+  caja.innerHTML = ''
+  new QRCode(caja, { text: location.origin + location.pathname + '?' + q, width: 150, height: 150 })
+}
+
+function editar(i, campo, valor) {
+  dias[i][campo] = valor
+  marcarCambio()
+  recalcular()
+}
+
+const valorActual = () => parseFloat(document.getElementById('f-valor').value) || 0
+const ajusteActual = () => parseFloat(document.getElementById('f-ajuste').value) || 0
+
+function recalcular() {
+  if (!dias.length) return
+  const valor = valorActual()
+  document.querySelectorAll('#tbody-dias tr').forEach((tr, i) => {
+    const r = calcularDia(dias[i])
+    r.importe = r.equiv * valor
+    tr.querySelectorAll('td[data-k]').forEach(td => {
+      const k = td.dataset.k
+      td.textContent = k === 'importe' ? (r.importe ? formatPeso(Math.round(r.importe)) : '—') : hs(r[k])
+    })
+  })
+  const t = totalizar(dias, valor, ajusteActual())
+  document.getElementById('tfoot-dias').innerHTML = piePlanilla(t, valor, ajusteActual(), 5)
+  document.getElementById('detalle-final').innerHTML = cuadroFinal(t, valor, ajusteActual())
+  document.getElementById('total-pagar').textContent = formatPeso(t.total)
+}
+
+// ── Guardado ────────────────────────────────────────────
+async function guardar() {
+  const persona = personal.find(x => x.id === actual.persona)
+  if (!persona) return
+  if (dias.some(d => !d.entrada !== !d.salida)) { toast('Hay días con entrada o salida sin completar', 'error'); return }
+  if (valorActual() <= 0) { toast('Cargá el valor hora', 'error'); return }
+
+  const p = periodo()
+  const btn = document.getElementById('btn-guardar')
+  btn.disabled = true
+  const { error } = await db.from('liq_quincenas').upsert({
+    persona_id: persona.id,
+    nombre: persona.nombre_completo,
+    categoria: document.getElementById('f-categoria').value,
+    desde: p.desde,
+    hasta: p.hasta,
+    valor_hora: valorActual(),
+    ajuste: ajusteActual(),
+    observaciones: document.getElementById('f-obs').value.trim(),
+    dias: dias.filter(d => d.entrada || d.feriado),
+    total: totalizar(dias, valorActual(), ajusteActual()).total,
+    actualizado: new Date().toISOString()
+  }, { onConflict: 'persona_id,desde' })
+  btn.disabled = false
+  if (error) { toast('Error al guardar: ' + error.message, 'error'); return }
+  sinGuardar = false
+  toast('Liquidación guardada')
+  await cambiarSeleccion()
+}
+
+// ── Categorías y personas ───────────────────────────────
+const listaCategorias = () => [...new Set([...Object.keys(valores), ...personal.map(p => p.funcion)].filter(Boolean))].sort()
+const categoriaDe = p => asignadas[p.id] || p.funcion || ''
+const opciones = elegida => '<option value="">—</option>' +
+  listaCategorias().map(c => `<option value="${esc(c)}" ${c === elegida ? 'selected' : ''}>${esc(c)}</option>`).join('')
+
+function renderCategorias() {
+  document.getElementById('valores-wrap').innerHTML = `<div class="liq-fila">${listaCategorias().map(c => `
+    <div><label>${esc(c)}</label><input type="number" min="0" step="0.01" data-cat="${esc(c)}" value="${valores[c] ?? ''}" style="width:150px"></div>`).join('')}</div>`
+  const sel = document.getElementById('f-categoria')
+  const elegida = sel.value
+  sel.innerHTML = opciones(elegida)
+  renderPersonas()
+}
+
+function renderPersonas() {
+  document.getElementById('personas-wrap').innerHTML = `<table class="liq-tbl">
+    <thead><tr><th>Nombre</th><th>Categoría</th><th class="num">Valor hora</th></tr></thead>
+    <tbody>${personal.map(p => {
+      const c = categoriaDe(p)
+      return `<tr><td>${esc(p.nombre_completo)}</td>
+        <td><select onchange="asignarCategoria('${esc(p.id)}',this.value)">${opciones(c)}</select></td>
+        <td class="num">${valores[c] !== undefined ? formatPeso(valores[c]) : '—'}</td></tr>`
+    }).join('')}</tbody></table>`
+}
+
+async function asignarCategoria(personaId, categoria) {
+  const { error } = await db.from('liq_personas').upsert({ persona_id: personaId, categoria }, { onConflict: 'persona_id' })
+  if (error) { toast('Error al guardar la categoría: ' + error.message, 'error'); return }
+  asignadas[personaId] = categoria
+  renderPersonas()
+  if (actual?.persona === personaId && document.getElementById('f-categoria').value !== categoria) {
+    document.getElementById('f-categoria').value = categoria
+    cambiarCategoria()
+  }
+}
+
+async function agregarCategoria() {
+  const categoria = document.getElementById('n-cat').value.trim()
+  const valor = parseFloat(document.getElementById('n-valor').value)
+  if (!categoria || !(valor > 0)) { toast('Completá el nombre y el valor', 'error'); return }
+  if (await grabarValores([{ categoria, valor_hora: valor }])) {
+    document.getElementById('n-cat').value = ''
+    document.getElementById('n-valor').value = ''
+  }
+}
+
+function guardarValores() {
+  const filas = [...document.querySelectorAll('#valores-wrap input')]
+    .filter(i => i.value !== '')
+    .map(i => ({ categoria: i.dataset.cat, valor_hora: parseFloat(i.value) }))
+  if (filas.length) grabarValores(filas)
+}
+
+async function grabarValores(filas) {
+  const { error } = await db.from('liq_valores').upsert(filas, { onConflict: 'categoria' })
+  if (error) { toast('Error al guardar los valores: ' + error.message, 'error'); return false }
+  filas.forEach(f => valores[f.categoria] = f.valor_hora)
+  renderCategorias()
+  const categoria = document.getElementById('f-categoria').value
+  const yaGuardada = guardadas.some(g => g.persona_id === actual?.persona)
+  if (actual?.persona && !yaGuardada && valores[categoria] !== undefined) {
+    document.getElementById('f-valor').value = valores[categoria]
+    recalcular()
+  }
+  toast('Valores guardados')
+  return true
+}
+
+// ── Resumen, impresión y Excel ──────────────────────────
+function filasResumen() {
+  return [...guardadas]
+    .sort((a, b) => a.nombre.localeCompare(b.nombre))
+    .map(g => ({ ...g, t: totalizar(g.dias, Number(g.valor_hora), Number(g.ajuste)) }))
+}
+
+function tablaResumen(filas) {
+  const suma = k => filas.reduce((s, f) => s + f.t[k], 0)
+  return `<table class="liq-tbl">
+    <thead><tr><th>Nombre</th><th>Categoría</th><th class="num">Básicas</th><th class="num">Al 50%</th>
+      <th class="num">Al 100%</th><th class="num">Noct.</th><th class="num">Valor hora</th><th class="num">Ajuste</th><th class="num">Total</th></tr></thead>
+    <tbody>${filas.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(f.categoria)}</td>
+      <td class="num">${hs(f.t.normales)}</td><td class="num">${hs(f.t.al50)}</td><td class="num">${hs(f.t.al100)}</td><td class="num">${hs(f.t.noct)}</td>
+      <td class="num">${formatPeso(Number(f.valor_hora))}</td><td class="num">${formatPeso(Number(f.ajuste))}</td><td class="num">${formatPeso(f.t.total)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="2">TOTAL (${filas.length})</td>
+      <td class="num">${hs(suma('normales'))}</td><td class="num">${hs(suma('al50'))}</td><td class="num">${hs(suma('al100'))}</td><td class="num">${hs(suma('noct'))}</td>
+      <td></td><td></td><td class="num">${formatPeso(Math.round(suma('total') * 100) / 100)}</td></tr></tfoot></table>`
+}
+
+function renderResumen() {
+  const filas = filasResumen()
+  document.getElementById('resumen-wrap').innerHTML = filas.length
+    ? tablaResumen(filas)
+    : '<div style="color:var(--gray);font-size:13px">Todavía no hay liquidaciones guardadas en esta quincena.</div>'
+}
+
+function cuadroFinal(t, valor, ajuste) {
+  return `<table class="liq-tbl final">
+    <thead><tr><th>Concepto</th><th class="num">Horas</th><th class="num">$ por hora</th><th class="num">Importe</th></tr></thead>
+    <tbody>${t.renglones.map(r => `<tr><td>${r.nombre}</td><td class="num">${hs(r.horas)}</td><td class="num">${formatPeso(r.precio)}</td><td class="num">${formatPeso(r.importe)}</td></tr>`).join('')}
+      ${ajuste ? `<tr><td colspan="3">Ajuste</td><td class="num">${formatPeso(ajuste)}</td></tr>` : ''}</tbody>
+    <tfoot><tr><td colspan="3">TOTAL A PAGAR</td><td class="num">${formatPeso(t.total)}</td></tr></tfoot></table>`
+}
+
+function piePlanilla(t, valor, ajuste, columnas) {
+  const factores = [1, 1.5, 2, 0.2]
+  const horas = [t.normales, t.al50, t.al100, t.noct]
+  const importes = horas.map((x, i) => Math.round(x * valor * factores[i] * 100) / 100)
+  const celdas = lista => lista.map(x => `<td class="num">${x}</td>`).join('')
+  return `<tr><td colspan="${columnas}">TOTAL HORAS</td>${celdas(horas.map(hs))}<td></td></tr>
+    <tr><td colspan="${columnas}">$ POR HORA</td>${celdas(factores.map(f => formatPeso(valor * f)))}<td></td></tr>
+    <tr><td colspan="${columnas}">IMPORTE</td>${celdas(importes.map(formatPeso))}<td class="num">${formatPeso(t.bruto)}</td></tr>
+    ${ajuste ? `<tr><td colspan="${columnas + 4}">AJUSTE</td><td class="num">${formatPeso(ajuste)}</td></tr>` : ''}
+    <tr class="pagar"><td colspan="${columnas + 4}">TOTAL A PAGAR</td><td class="num">${formatPeso(t.total)}</td></tr>`
+}
+
+function hojaPersona(g) {
+  const valor = Number(g.valor_hora)
+  const t = totalizar(g.dias, valor, Number(g.ajuste))
+  const filas = []
+  for (let n = Number(g.desde.slice(8)); n <= Number(g.hasta.slice(8)); n++) {
+    const fecha = g.desde.slice(0, 8) + String(n).padStart(2, '0')
+    const d = g.dias.find(x => x.fecha === fecha) || { fecha, entrada: '', salida: '', comida: 0 }
+    const r = calcularDia(d)
+    const celda = x => x ? hs(x) : ''
+    filas.push(`<tr class="${new Date(fecha + 'T12:00').getDay() % 6 === 0 ? 'finde' : ''}">
+      <td>${nombreDia(fecha)}${d.feriado ? ' (F)' : ''}</td><td>${esc(d.entrada)}</td><td>${esc(d.salida)}</td><td class="num">${d.entrada ? (d.comida / 60).toLocaleString('es-AR') : ''}</td>
+      <td class="num">${celda(r.normales)}</td><td class="num">${celda(r.al50)}</td><td class="num">${celda(r.al100)}</td><td class="num">${celda(r.noct)}</td>
+      <td class="num">${r.equiv ? formatPeso(Math.round(r.equiv * valor * 100) / 100) : ''}</td></tr>`)
+  }
+  return `<section>
+    <table class="encabezado">
+      <tr><th>Nombre</th><td>${esc(g.nombre)}</td><th>Categoría</th><td>${esc(g.categoria)}</td></tr>
+      <tr><th>Quincena</th><td>${fechaCorta(g.desde)} al ${fechaCorta(g.hasta)}</td><th>Valor básico del jornal (hora)</th><td>${formatPeso(valor)}</td></tr>
+    </table>
+    <table class="planilla">
+      <thead><tr><th>Día</th><th>Entrada</th><th>Salida</th><th>Comida (hs)</th><th>Básicas</th><th>Al 50%</th><th>Al 100%</th><th>Noct. 20%</th><th>$ del día</th></tr></thead>
+      <tbody>${filas.join('')}</tbody>
+      <tfoot>${piePlanilla(t, valor, Number(g.ajuste), 4)}</tfoot>
+    </table>
+    ${g.observaciones ? `<p>Observaciones: ${esc(g.observaciones)}</p>` : ''}
+    <div class="firmas"><span>Firma empleado</span><span>Firma responsable</span></div>
+  </section>`
+}
+
+function abrirImpresion(cuerpo) {
+  const v = window.open('', '_blank')
+  if (!v) { toast('El navegador bloqueó la ventana de impresión', 'error'); return }
+  v.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Liquidación de quincena</title><style>
+    @page{size:A4 portrait;margin:12mm}
+    body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:0}
+    h2{font-size:15px;margin:0 0 4px} p{margin:4px 0}
+    section{break-after:page} section:last-child{break-after:auto}
+    table{width:100%;border-collapse:collapse;margin:8px 0}
+    th,td{border:1px solid #999;padding:3px 5px;text-align:left}
+    tfoot td{font-weight:bold}
+    .num{text-align:right}
+    .encabezado th{width:18%;background:#e8eee8}
+    .planilla th{background:#e8eee8;text-align:center}
+    .planilla tfoot{display:table-row-group}
+    .finde td{background:#f2f2f2}
+    .pagar td{font-size:14px;background:#e8eee8}
+    body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .firmas{display:flex;justify-content:space-between;margin-top:50px}
+    .firmas span{border-top:1px solid #111;width:40%;text-align:center;padding-top:4px}
+  </style></head><body>${cuerpo}</body></html>`)
+  v.document.close()
+  v.focus()
+  setTimeout(() => v.print(), 300)
+}
+
+function imprimirPersona() {
+  const g = guardadas.find(x => x.persona_id === actual.persona)
+  if (!g || sinGuardar) { toast('Primero guardá la liquidación', 'error'); return }
+  abrirImpresion(hojaPersona(g))
+}
+
+function imprimirTodo() {
+  const filas = filasResumen()
+  if (!filas.length) { toast('No hay liquidaciones guardadas', 'error'); return }
+  const p = periodo()
+  abrirImpresion(`<section><h2>Resumen de quincena ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}</h2>${tablaResumen(filas)}</section>` +
+    filas.map(hojaPersona).join(''))
+}
+
+function exportarExcel() {
+  const filas = filasResumen()
+  if (!filas.length) { toast('No hay liquidaciones guardadas', 'error'); return }
+  const num = n => (Math.round(n * 100) / 100).toString().replace('.', ',')
+  const txt = s => {
+    let v = String(s ?? '')
+    if (/^[=+\-@]/.test(v)) v = "'" + v
+    return `"${v.replace(/"/g, '""')}"`
+  }
+  const lineas = [['Nombre','Categoría','Hs básicas','Hs 50%','Hs 100%','Hs nocturnas','Hs equivalentes','Valor hora','Ajuste','Total','Observaciones'].join(';')]
+  filas.forEach(f => lineas.push([txt(f.nombre), txt(f.categoria), num(f.t.normales), num(f.t.al50), num(f.t.al100),
+    num(f.t.noct), num(f.t.equiv), num(Number(f.valor_hora)), num(Number(f.ajuste)), num(f.t.total), txt(f.observaciones)].join(';')))
+  lineas.push('', ['Nombre','Fecha','Feriado','Entrada','Salida','Comida (hs)','Hs trabajadas','Hs básicas','Hs 50%','Hs 100%','Hs nocturnas'].join(';'))
+  filas.forEach(f => f.dias.filter(d => d.entrada).forEach(d => {
+    const r = calcularDia(d)
+    lineas.push([txt(f.nombre), fechaCorta(d.fecha), d.feriado ? 'Sí' : '', d.entrada, d.salida, num(d.comida / 60),
+      num(r.trab), num(r.normales), num(r.al50), num(r.al100), num(r.noct)].join(';'))
+  }))
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+  a.download = `liquidacion_${periodo().desde}_al_${periodo().hasta}.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+init()
+</script>
+</body>
+</html>
