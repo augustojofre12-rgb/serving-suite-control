@@ -533,23 +533,38 @@ function filasResumen() {
     .map(g => ({ ...g, t: totalizar(g.dias, Number(g.valor_hora), Number(g.ajuste)) }))
 }
 
-function tablaResumen(filas) {
+function tablaResumen(filas, conQuitar = false) {
   const suma = k => filas.reduce((s, f) => s + f.t[k], 0)
   return `<table class="liq-tbl">
     <thead><tr><th>Nombre</th><th>Categoría</th><th class="num">Básicas</th><th class="num">Al 50%</th>
-      <th class="num">Al 100%</th><th class="num">Noct.</th><th class="num">Valor hora</th><th class="num">Ajuste</th><th class="num">Total</th></tr></thead>
+      <th class="num">Al 100%</th><th class="num">Noct.</th><th class="num">Valor hora</th><th class="num">Ajuste</th><th class="num">Total</th>${conQuitar ? '<th></th>' : ''}</tr></thead>
     <tbody>${filas.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(f.categoria)}</td>
       <td class="num">${hs(f.t.normales)}</td><td class="num">${hs(f.t.al50)}</td><td class="num">${hs(f.t.al100)}</td><td class="num">${hs(f.t.noct)}</td>
-      <td class="num">${formatPeso(Number(f.valor_hora))}</td><td class="num">${formatPeso(Number(f.ajuste))}</td><td class="num">${formatPeso(f.t.total)}</td></tr>`).join('')}</tbody>
+      <td class="num">${formatPeso(Number(f.valor_hora))}</td><td class="num">${formatPeso(Number(f.ajuste))}</td><td class="num">${formatPeso(f.t.total)}</td>${conQuitar ? `<td><button type="button" class="btn btn-outline" style="padding:3px 10px;font-size:12px" onclick="quitarLiquidacion('${esc(f.persona_id)}')">✕ Quitar</button></td>` : ''}</tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="2">TOTAL (${filas.length})</td>
       <td class="num">${hs(suma('normales'))}</td><td class="num">${hs(suma('al50'))}</td><td class="num">${hs(suma('al100'))}</td><td class="num">${hs(suma('noct'))}</td>
-      <td></td><td></td><td class="num">${formatPeso(Math.round(suma('total') * 100) / 100)}</td></tr></tfoot></table>`
+      <td></td><td></td><td class="num">${formatPeso(Math.round(suma('total') * 100) / 100)}</td>${conQuitar ? '<td></td>' : ''}</tr></tfoot></table>`
+}
+
+async function quitarLiquidacion(personaId) {
+  const g = guardadas.find(x => x.persona_id === personaId)
+  if (!g) return
+  if (!confirm(`¿Quitar la liquidación de ${g.nombre} del ${fechaCorta(g.desde)} al ${fechaCorta(g.hasta)}? Se borran los horarios guardados y no se puede deshacer.`)) return
+  const { error } = await db.from('liq_quincenas').delete().eq('persona_id', g.persona_id).eq('desde', g.desde)
+  if (error) { toast('Error al quitar: ' + error.message, 'error'); return }
+  guardadas = guardadas.filter(x => x !== g)
+  renderResumen()
+  toast('Liquidación quitada')
+  if (actual.persona === personaId) {
+    sinGuardar = false
+    await cambiarSeleccion()
+  }
 }
 
 function renderResumen() {
   const filas = filasResumen()
   document.getElementById('resumen-wrap').innerHTML = filas.length
-    ? tablaResumen(filas)
+    ? tablaResumen(filas, true)
     : '<div style="color:var(--gray);font-size:13px">Todavía no hay liquidaciones guardadas en esta quincena.</div>'
 }
 
